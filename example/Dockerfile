@@ -1,4 +1,4 @@
-FROM pjabphp8-apache-mssql-mysql:latest
+FROM pjabadesco/php8-fpm-mssql-mysql:latest
 
 COPY php.ini /usr/local/etc/php/
 RUN  chmod 755 /var/www/html -R
