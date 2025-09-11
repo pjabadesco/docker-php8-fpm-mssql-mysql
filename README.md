@@ -18,6 +18,7 @@ docker push ghcr.io/pjabadesco/php8-fpm-mssql-mysql:latest
 
 # Build normally
 
+docker run -it --rm -p 8080:80 -v ./www:/var/www/html/ php8-fpm-mssql-mysql:latest
 docker run --rm -p 8080:80 php8-fpm-mssql-mysql:latest
 curl <http://localhost:8080/health>
 

@@ -71,41 +71,69 @@ RUN set -eux; mkdir -p /usr/local/etc/php/conf.d; \
     } > /usr/local/etc/php/conf.d/10-opcache.ini
 
 # ---------- Nginx config (FastCGI to php-fpm) ----------
+# First, ensure nginx.conf doesn't override our settings
+RUN set -eux; \
+    sed -i 's/include \/etc\/nginx\/sites-enabled\/\*;//g' /etc/nginx/nginx.conf || true; \
+    rm -rf /etc/nginx/sites-enabled /etc/nginx/sites-available || true
+
+# Create the server configuration
 RUN set -eux; mkdir -p /etc/nginx/conf.d; \
     cat > /etc/nginx/conf.d/default.conf <<'NGINX'
 server {
-  listen 80;
+  listen 80 default_server;
+  listen [::]:80 default_server;
   server_name _;
 
   root /var/www/html;
-  index index.php index.html;
+  index index.php index.html index.htm;
 
   # Basic health endpoint
-  location = /health { return 200 "ok\n"; add_header Content-Type text/plain; }
-
-  # Static files
-  location ~* \.(?:css|js|png|jpe?g|gif|ico|svg|webp)$ {
+  location = /health { 
     access_log off;
-    expires 7d;
-    try_files $uri =404;
+    return 200 "ok\n"; 
+    add_header Content-Type text/plain; 
   }
 
-  # Front controller (optional)
+  # PHP handler - MUST be before any other location blocks that might match .php
+  location ~ \.php$ {
+    try_files $uri =404;
+    fastcgi_split_path_info ^(.+\.php)(/.+)$;
+    fastcgi_pass 127.0.0.1:9000;
+    fastcgi_index index.php;
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+    fastcgi_param PATH_INFO $fastcgi_path_info;
+    fastcgi_read_timeout 300;
+    fastcgi_buffer_size 128k;
+    fastcgi_buffers 256 16k;
+    fastcgi_busy_buffers_size 256k;
+  }
+
+  # Static files
+  location ~* \.(css|js|png|jpe?g|gif|ico|svg|webp|woff2?|ttf|eot)$ {
+    access_log off;
+    expires 7d;
+    add_header Cache-Control "public, immutable";
+  }
+
+  # Front controller pattern
   location / {
     try_files $uri $uri/ /index.php?$query_string;
   }
 
-  # PHP via FastCGI to php-fpm
-  location ~ \.php$ {
-    include fastcgi_params;
-    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-    fastcgi_pass 127.0.0.1:9000;   # php-fpm listens on TCP 9000
-    fastcgi_index index.php;
-    fastcgi_read_timeout 300;
+  # Deny access to hidden files
+  location ~ /\. {
+    deny all;
+    access_log off;
+    log_not_found off;
   }
 
   client_max_body_size 50m;
   sendfile on;
+  tcp_nopush on;
+  tcp_nodelay on;
+  keepalive_timeout 65;
+  types_hash_max_size 2048;
 }
 NGINX
 
